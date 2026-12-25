@@ -525,7 +525,9 @@ def save_score_midi(
                 vel_idx = (
                     np.searchsorted(velocities[:, 0], note.start.t, side="right") - 1
                 )
-                vel = int(velocities[vel_idx, 1])
+                # notes before the first dynamic keep the default velocity
+                if vel_idx >= 0:
+                    vel = int(velocities[vel_idx, 1])
             events[key][to_ppq(note.start.t)].append(
                 Message("note_on", note=note.midi_pitch, velocity=vel)
             )
@@ -551,12 +553,13 @@ def save_score_midi(
 
     # add the time/key sigs to their corresponding tracks
     for part, m_events in meta_events.items():
-        tracks = part_track_map[part]
+        # parts without notes do not have a track
+        tracks = part_track_map.get(part, ())
         for tr in tracks:
             for t, me in m_events.items():
                 events[tr][t] = me + events[tr][t]
 
-    n_tracks = max(tr for tr, _ in tr_ch_map.values()) + 1
+    n_tracks = max((tr for tr, _ in tr_ch_map.values()), default=0) + 1
     tracks = [MidiTrack() for _ in range(n_tracks)]
 
     # tempo events are handled differently from key/time sigs because the have a

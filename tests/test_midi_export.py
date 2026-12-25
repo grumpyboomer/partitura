@@ -493,6 +493,44 @@ def generate_random_performance(n_notes=100, beat_period=0.5, n_tracks=3):
     performed_part = PerformedPart.from_note_array(note_array)
     return performed_part
 
+
+class TestScoreMidiSpecialCases(unittest.TestCase):
+    @staticmethod
+    def _part(part_id, with_notes=True):
+        part = score.Part(part_id, quarter_duration=1)
+        part.add(score.TimeSignature(4, 4), 0)
+        part.add(score.Measure(number=1), 0, 4)
+        if with_notes:
+            for i in range(4):
+                part.add(score.Note("C", 4, voice=1, id=f"{part_id}{i}"), i, i + 1)
+        else:
+            part.add(score.Rest(voice=1, id=f"{part_id}r"), 0, 4)
+        return part
+
+    def test_part_without_notes(self):
+        parts = [self._part("P1"), self._part("P2", with_notes=False)]
+        for mode in range(6):
+            with self.subTest(mode=mode):
+                mid = save_score_midi(parts, None, part_voice_assign_mode=mode)
+                self.assertEqual(len(mid.tracks), 1)
+                messages = [msg.type for msg in mid.tracks[0]]
+                self.assertEqual(messages.count("note_on"), 4)
+                self.assertEqual(messages.count("time_signature"), 1)
+
+    def test_score_without_notes(self):
+        mid = save_score_midi(self._part("P1", with_notes=False), None)
+        self.assertEqual(len(mid.tracks), 1)
+        self.assertFalse(any(msg.type == "note_on" for msg in mid.tracks[0]))
+
+    def test_notes_before_first_dynamic(self):
+        part = self._part("P1")
+        part.add(score.Dynamic(velocity=50), 1)
+        part.add(score.Dynamic(velocity=120), 3)
+        mid = save_score_midi(part, None, velocity=64)
+        velocities = [m.velocity for m in mid.tracks[0] if m.type == "note_on"]
+        self.assertEqual(velocities, [64, 45, 45, 108])
+
+
 class TestIncompleteMeasures(unittest.TestCase):
     def test_timesigchange(self):
         # test the behavior with the time_sig_change parameter in midi export
