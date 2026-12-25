@@ -141,12 +141,13 @@ def save_performance_midi(
     elif isinstance(performance_data, PerformedPart):
         performed_parts = [performance_data]
     elif isinstance(performance_data, Iterable):
+        performance_data = list(performance_data)
         if not all(isinstance(pp, PerformedPart) for pp in performance_data):
             raise ValueError(
                 "`performance_data` should be a `Performance`, a `PerformedPart`,"
                 " or a list of  `PerformedPart` instances"
             )
-        performed_parts = performed_parts
+        performed_parts = performance_data
 
     else:
         raise ValueError(
@@ -206,6 +207,15 @@ def save_performance_midi(
                 )
             )
 
+        # programs have to be set before the notes that start at the same time
+        for p in performed_part.programs:
+            track = p.get("track", 0)
+            ch = p.get("channel", 0)
+            t = int(np.round(10**6 * ppq * p["time"] / mpq))
+            track_events[track][t].append(
+                Message("program_change", program=int(p["program"]), channel=ch)
+            )
+
         for n in performed_part.notes:
             track = n.get("track", 0)
             ch = n.get("channel", 0)
@@ -217,14 +227,6 @@ def save_performance_midi(
             )
             track_events[track][t_off].append(
                 Message("note_off", note=n["midi_pitch"], velocity=0, channel=ch)
-            )
-
-        for p in performed_part.programs:
-            track = p.get("track", 0)
-            ch = p.get("channel", 0)
-            t = int(np.round(10**6 * ppq * p["time"] / mpq))
-            track_events[track][t].append(
-                Message("program_change", program=int(p["program"]), channel=ch)
             )
 
         if len(performed_part.programs) == 0:
@@ -243,7 +245,7 @@ def save_performance_midi(
                     )
                 ),
                 dtype=int,
-            )
+            ).reshape(-1, 2)
 
             timepoints = []
             for tr in track_events.keys():
@@ -254,8 +256,8 @@ def save_performance_midi(
                 channel_idxs = np.where(channels_and_tracks[:, 1] == tr)[0]
                 track_channels = np.unique(channels_and_tracks[channel_idxs, 0])
                 for ch in track_channels:
-                    track_events[tr][min(timepoints)].append(
-                        Message("program_change", program=0, channel=ch)
+                    track_events[tr][min(timepoints)].insert(
+                        0, Message("program_change", program=0, channel=ch)
                     )
 
     midi_type = 0 if len(track_events) == 1 else 1

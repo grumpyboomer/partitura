@@ -493,6 +493,40 @@ def generate_random_performance(n_notes=100, beat_period=0.5, n_tracks=3):
     performed_part = PerformedPart.from_note_array(note_array)
     return performed_part
 
+
+class TestPerformanceMidiSpecialCases(unittest.TestCase):
+    @staticmethod
+    def _performed_part(track=0, **kwargs):
+        note = dict(
+            midi_pitch=60, note_on=0, note_off=1, velocity=50, track=track, channel=0
+        )
+        return PerformedPart([note], **kwargs)
+
+    def test_list_of_performed_parts(self):
+        parts = [self._performed_part(track=i) for i in range(2)]
+        for performance_data in (parts, iter(parts)):
+            mid = save_performance_midi(performance_data, None)
+            self.assertEqual(len(mid.tracks), 2)
+            for track in mid.tracks:
+                self.assertEqual(sum(msg.type == "note_on" for msg in track), 1)
+
+    def test_program_before_simultaneous_notes(self):
+        programs = [dict(time=0, program=40, track=0, channel=0)]
+        for kwargs, program in ((dict(programs=programs), 40), (dict(), 0)):
+            with self.subTest(program=program):
+                mid = save_performance_midi(self._performed_part(**kwargs), None)
+                messages = [msg for msg in mid.tracks[0] if not msg.is_meta]
+                self.assertEqual(
+                    [msg.type for msg in messages],
+                    ["program_change", "note_on", "note_off"],
+                )
+                self.assertEqual(messages[0].program, program)
+
+    def test_performed_part_without_notes(self):
+        mid = save_performance_midi(PerformedPart([]), None)
+        self.assertFalse(any(msg.type == "note_on" for t in mid.tracks for msg in t))
+
+
 class TestIncompleteMeasures(unittest.TestCase):
     def test_timesigchange(self):
         # test the behavior with the time_sig_change parameter in midi export
